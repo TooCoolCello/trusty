@@ -1,0 +1,374 @@
+Trusty (mod id: trusty) - design, agreed 2026-10-22; 1.1.0 changes agreed 2026-10-23; 1.3.0 (story, map, EMI) 2026-10-23;
+1.5.0 armor 2026-10-27 (see Armor); 1.7.0 elytra + Masterwork 2026-10-28 (see Elytra, Masterwork)
+
+What it is
+  Tools and melee weapons learn from the work they do. A tool earns XP, levels up to 10, and every level gives a
+  stat point you spend at an anvil with a material. At level 5 it can take a perk for its kind of tool, at level 10 a
+  keepsake perk. After level 10 it keeps going: three Renown stars, each with a small reward, and Deeds written into
+  its history. The goal: make one tool and keep it; the longer you keep it, the better and more storied it gets.
+  Not an RPG system: bonuses are modest and capped.
+
+  Standalone: works on any vanilla or modded pickaxe, axe, shovel, hoe, sword or spear (found by item tags) and needs
+  no other mod. With Melded installed it reads Melded's broken state (optional compat, no hard dependency).
+
+Scope (item tags, data/trusty/tags/item)
+  trusty:digger   #minecraft:pickaxes, #minecraft:shovels, melded:mattock (optional)
+  trusty:axe      #minecraft:axes
+  trusty:hoe      #minecraft:hoes
+  trusty:blade    #minecraft:swords, melded:spear (optional), #c:tools/spear (optional; vanilla trident)
+  The family is the first of these tags (in this order) that holds the item, so the mattock (also in #axes) is a
+  Digger. Melded's trowel is in none of them (it neither mines nor fights).
+
+Where the data lives
+  One data component, trusty:record, on the stack (persistent, synced to clients). Nothing goes into the tool's own
+  stat components: Melded rewrites attribute_modifiers, tool and max_damage every tick, and a generic mod must not
+  depend on that anyway. Bonuses are added on top through events (ItemAttributeModifierEvent, PlayerEvent.BreakSpeed,
+  damage events). The record holds:
+    xp, stat ranks (stat -> 0-5), family perk, keepsakes (up to 2), the open keepsake offer (3 rolled ids, empty when
+    none is open), blocks, kills, maker name, made-on (world day + real date), deeds (id + world day).
+  Level, stars and unspent points are worked out from xp and ranks, never stored twice.
+  Because it is a component it rides along everywhere the stack is copied: chests, death drops and corpses, anvil
+  repair and renaming (Easy Anvils too), grindstone, vanilla smithing (diamond -> netherite), Melded's part swaps at
+  the melding table (the result is a copy of the input tool) and Melded repair kits and planks (in place / copy).
+  Anvil combining of two tools keeps only the left tool's record.
+
+Earning XP (server side, survival/adventure, tool in the main hand, not broken; fake players such as Create
+deployers earn nothing)
+  - Breaking a block the tool is right for (it is the correct tool for drops, or mines it faster than a bare hand):
+    +1 XP, ores (#c:ores) +3. Blocks that break instantly give nothing, except fully grown crops broken with a hoe
+    (+1); Right Click Harvest posts a block-break event for every crop it harvests (radius harvest too), so those
+    count.
+  - A tree felled whole by Tree Physics: every log of it in full (+1 each, on top of the cut log). Tree Physics moves
+    the tree off as a falling sub-level with no break event per log; its ServerTreeManager.setTree counts the logs
+    (TreeData.logs) inside the cut log's break event, and an optional mixin hands that count to Trusty. Full rate
+    because felling is the only way to cut trees in the pack and it is the axe's main work (about 12 XP a tree).
+  - Each extra block of a Liteminer vein: a quarter of a block's XP (xp_vein_share 0.25), the same share it costs in
+    wear (forevercraft_fixes ToolWear). Liteminer sets those blocks to air without a break event; an optional mixin
+    counts its per-block hurtAndBreak call instead. A 64-ore vein: 3 + 63 x 0.75, about 50 XP.
+  - No XP (farms, not work; the history still counts the blocks and kills): mobs that came from a spawner or trial
+    spawner (NeoForge saves every mob's spawn type), and a block broken where the same player broke one less than
+    30 s before (repeat_window_ticks 600; the last 32 spots are remembered): cobblestone generators, place-and-break.
+  - Melee hits: XP = damage dealt x 0.5 (fraction rounded by chance). A 20 HP zombie gives about 10 XP. Kills
+    (the history's "mobs slain") count mobs only, not players.
+  - Tool actions: tilling, stripping, path making, scraping/waxing copper: +1.
+  - Mentor keepsake: +25% (see Keepsakes).
+  Pace guess: about 1,000 XP per hour of steady mining or fighting. All numbers in config/trusty.json.
+
+Level curve
+  Level L -> L+1 costs 250 x (L+1) XP. Totals:
+    L1 250 | L2 750 | L3 1,500 | L4 2,500 | L5 3,750 | L6 5,250 | L7 7,000 | L8 9,000 | L9 11,250 | L10 13,750
+  So level 1 in about 15 minutes, level 5 in about 4 hours, level 10 in about 14 hours of use.
+  Level up: action bar "Iron Pickaxe reached level 4 - 1 point to spend at an anvil" and a quiet level-up sound.
+
+Renown (after level 10; bounded, ends at three stars)
+  XP keeps counting.  *  at 25,000 XP   **  at 40,000 XP   ***  at 60,000 XP (about 25 / 40 / 60 hours).
+  Each star: +1 stat point (caps still apply; 13 points in all) and the tool's name in the tooltip turns bronze,
+  silver, then gold, with the stars after it. *** also opens a second keepsake offer.
+
+Stats (1 point per level and per star; max 5 ranks per stat; a tool only offers the stats of its family)
+  stat        per rank                               families            material (x2 per rank): ranks 1-2 / 3-4 / 5
+  Speed       +4% mining speed                       Digger, Axe, Hoe    Redstone Dust / Glowstone Dust / Popped Chorus Fruit
+  Reach       +0.2 block and entity reach            all                 Ender Pearl / Ghast Tear / End Rod
+  Sturdy      5% chance to take no durability loss   all                 Obsidian / Crying Obsidian / Shulker Shell
+  Power       +4% attack damage                      Blade, Axe          Gunpowder / Nether Quartz / Dragon's Breath
+  Swiftness   +4% attack speed                       Blade, Axe          Feather / Blaze Powder / Chorus Fruit
+  Material tiers (1.4.0, 2026-10-27): the last ranks of a stat need a trip to the Nether, then the End, so maxing a
+  tool ties into the pack's Journey. Rules.materialTier; config material_tiers [1, 3, 5] and keys speed/speed_2/speed_3.
+  The anvil takes the whole stack cost, so Dragon's Breath bottles are not returned.
+  Max: +20% / +1 block / 25% / +20% / +20%. A Digger has 15 rank slots, a Blade 20, an Axe 25 for 13 points, so
+  the spread is a real choice. Speed, Reach, Power and Swiftness are attribute modifiers (block_break_speed,
+  block/entity_interaction_range, attack_damage, attack_speed; multiplied totals for the percentages). Sturdy rolls
+  in the durability path: vanilla ItemStack.hurtAndBreak and, when Melded is installed, Melded's own
+  ModularToolDurability.damage (optional mixin; Melded tools skip hurtAndBreak). It stacks with Unbreaking and with
+  Melded's Resistant trait.
+
+Spending at the anvil (AnvilUpdateEvent; tool in the left slot, material in the right; works with Easy Anvils, whose
+anvil runs the vanilla AnvilMenu.createResult)
+  - Stat rank: 2 of the stat's material + 3 levels, flat for every rank. Needs an unspent point and rank below 5.
+  - Family perk (level 5+, none chosen yet): 1 of the perk's material + 5 levels.
+  - Keepsake (an offer is open): 1 of the keepsake's material + 10 levels; only the 3 offered keepsakes can be taken.
+  - Respec: 1 Amethyst Shard + 1 level (the anvil needs a cost of at least 1): every stat rank goes back to unspent
+    points. Level, perk and keepsakes stay. Buying the ranks again costs their materials and levels again.
+  - Keepsake reroll: 1 Echoing Breath + 10 levels. Echoing Breath is a Trusty item, shapeless recipe Dragon's
+    Breath + Echo Shard (the anvil has only one material slot, so the two are crafted into one).
+    With an open offer: rolls 3 new offers. Without one: forgets a keepsake and opens a new offer of 3 for that slot.
+    Which one: type its name ("Bound") in the anvil's name box; the tool keeps its own name. Nothing typed (the box
+    still shows the tool's name): the newer keepsake. The tooltip says so while a reroll is possible.
+  - A name typed in the anvil is applied as usual (except a keepsake name with Echoing Breath, above). None of these
+    raise the tool's prior-work (repair) cost.
+  - The tooltip tells what can be done right now and with which material (below), so nothing has to be memorised.
+  - No material is something a tool can be repaired with (Sturdy was going to be Iron Ingot and Prospector Gold
+    Ingot; they are Obsidian and Raw Gold so iron and gold tools still repair). As a safety net, a material the tool
+    can be repaired with is always left to the repair.
+
+Family perks (level 5, pick 1 of 3)
+  Digger
+    Steady Footing  No mining slowdown while in the air or climbing (vanilla mines 5x slower off the ground).
+                    Material: Phantom Membrane.
+    Prospector      Breaking stone sends sparks flying out of it toward every ore within 4 blocks (up to 8); only you
+                    see them. (Particles on the ores themselves would be hidden inside the stone.) Material: Raw Gold.
+    Momentum        Each block mined within 2 s of the last adds +2% mining speed, up to +20%; resets when you stop.
+                    Material: Sugar.
+  Axe
+    Leaf Cutter     Leaves and vines break instantly. Material: Shears.
+    Carpenter       +25% speed on wooden blocks that aren't logs (planks, stairs, doors, furniture): axe blocks
+                    with a wood sound, which covers every mod's wooden furniture. Material: Honeycomb.
+    Cleave          Melee hits also deal 25% of the damage to the nearest other hostile mob right next to the target
+                    (never players, pets or villagers; dealt as your attack, so claims decide; never chains).
+                    Material: Flint.
+  Hoe
+    Wide Furrow     Tilling also tills the 8 blocks around at the same height (1 durability each). Material: Hay Bale.
+    Sower           Tilled farmland gets a seed from your offhand straight away (Wide Furrow's too). Material:
+                    Wheat Seeds.
+    Fertile Touch   Right-click a growing crop: it grows one stage for 2 durability (1 s cooldown). Other bone-mealable
+                    plants get one bone meal effect. Fully grown crops are left alone (Right Click Harvest's job).
+                    Material: Bone Block.
+  Blade
+    Riposte         After you take a melee hit, your next hit within 3 s deals +25% damage. Material: Shield.
+    Vigor           Killing a hostile mob restores 1 food point (half a drumstick). Material: Glistering Melon Slice.
+    Disengage       After a kill, +20% movement speed for 3 s (Speed I, no particles). Material: Rabbit's Foot.
+  Mining-speed perks run on both sides (the client decides when a block is done, the server checks it), so their
+  state is tracked on the client and the server the same way.
+
+Keepsakes (level 10 and ***; offer of 3 rolled at random from the pool, kept on the tool until one is taken)
+  Bound        Stays with you when you die: taken out of the drops before corpse mods see them (LivingDropsEvent
+               HIGHEST; ragdoll_corpse collects at HIGH/LOWEST) and given back on respawn. Material: Lead.
+  Everlasting  As a dropped item it never despawns, can't be destroyed by fire, lava, cactus or explosions, and if it
+               falls out of the world it comes back to where it last lay on the ground (else world spawn).
+               Material: Netherite Scrap.
+  Mentor       While it is in your hotbar or offhand, your other Trusty tools earn +25% XP (doesn't stack).
+               Material: Book.
+  Veteran      +25% vanilla XP from blocks and mobs it breaks or kills. Material: Bottle o' Enchanting.
+  Unshaken     When broken it still mines and fights at half speed and damage instead of stopping (Trusty's own
+               broken state and Melded's). Material: Totem of Undying.
+  Tireless     While it is held, mining, attacking, sprinting and jumping cost no hunger (vanilla mining and
+               attacking alone cost little: about 1 food point per 800 blocks or 40 hits). Damage taken, regeneration
+               and the Hunger effect still cost as usual. Material: Golden Carrot.
+  Quickdraw    Switching to it doesn't reset your attack charge. Material: Blaze Rod.
+  The two keepsakes of one tool are always different; an offer never shows one the tool already has.
+
+Tools don't fully break (native, every item in scope)
+  Durability stops at 1 instead of the tool vanishing: the tool is "broken" until repaired. Broken: no mining speed,
+  no attacks, no right-click tool actions, no XP, no Trusty bonuses; tooltip line "Broken - repair to use".
+  Clamped in ItemStack.hurtAndBreak, so it covers vanilla and most modded tools. Melded tools already do this
+  themselves (ModularToolDurability.damage clamps at max - 1 and Melded disables broken tools); Trusty only reads
+  that state. Any repair (anvil, grindstone-free repair, Melded kits/planks, Honed's whetstone, Mending) lifts it.
+  Unshaken on a Melded tool: Melded's lockout (its attack, left-click and mining-speed handlers, and the item's own
+  getDestroySpeed) all ask ModularToolDurability.isBroken; two optional mixins answer "not broken" there for an
+  Unshaken tool, and Trusty's own BreakSpeed listener (LOWEST) halves the speed. Un-cancelling Melded's cancelled
+  events afterwards was ruled out: it would also undo cancellations by claim mods.
+
+Deeds (written once each, with the world day; shown under Shift)
+  1,000 / 10,000 / 100,000 blocks mined; 100 / 1,000 / 10,000 mobs slain; each boss slain once (entity tag
+  trusty:bosses: ender dragon, wither, warden, elder guardian, #c:bosses optional); first used in the Nether and in
+  the End; reached level 10; reached each star.
+  Sharpened 25 / 100 / 250 times with Honed's whetstone (1.2.0). ToolRecord.sharpened
+  counts real strokes (ones that mend something), server side, not in creative; shown in the Shift history as
+  "..., sharpened 12 times" once above 0. Hooked by an optional @Pseudo mixin on com.honed.Whetstone.sharpen at its
+  tool.setDamageValue call (only reached on a real stroke); MixinTargetCheck keeps the target honest.
+  Kept 30 / 100 / 365 in-game days (world day count since it was made; written on its next use) (1.3.0).
+  Reforged: "Reforged with a Copper head" when a Melded tool gets a new head material (melded:head_material), or
+  "Reforged into Netherite Pickaxe" when smithing turns it into another item; one deed per new form (1.3.0).
+
+Story (1.3.0; ToolRecord.story: form, epithet, engravings, counts)
+  Title (epithet), fixed once the tool reaches level 10: what it did most until then. Slew the dragon: "the
+  Dragonslayer"; the wither: "the Witherbane"; else the largest of: blocks below y 0 "of the Deep", in the Nether "the
+  Infernal", ores x4 "the Orefinder", logs "the Feller", crops "the Reaper", shovel blocks "the Earthmover", kills x10
+  "the Slayer", and plain work (stone above the deep, and every block of a record from before 1.3) "the Trusty". Shown
+  after the name in the tooltip and in announcements. Rules.epithet; Xp counts the kinds per block.
+  Engraving: anvil, tool + Glow Ink Sac, a line typed in the name box (not a new name): carved under the name in grey
+  italics, in quotes; 1 level, up to 2 lines of 40 letters (engraving_length). Anvil + Ink Sac clears them (1 level).
+  Gold dot: a small gold dot in the corner of the tool's slot while points, the perk or a keepsake offer wait.
+  1.6.2 (user 2026-10-27): drawn as a tiny gold star in screen pixels, not GUI pixels: 11 px wide at GUI scale 3
+  (3.67 GUI px at any scale), 16 samples a pixel for anti-aliased edges, a 1 px dark rim, light-to-deep gold. One
+  marker only: it means "something waits at the anvil", not the Renown stars (those are the name's ★ in the tooltip).
+  Announcements (announce, default on): server chat when a tool reaches level 10, earns its third star, or slays a
+  boss: "Carson's Old Bess the Feller reached level 10".
+
+Map and recipe viewer (1.3.0, both optional)
+  Xaero's Minimap: a dropped Everlasting tool (death drop or thrown) is a waypoint "Lost <name>" for its owner, on the
+  minimap and world map, until it is picked up or destroyed. The server keeps the list in the world's data
+  (trusty_lost_tools; the item may lie in an unloaded chunk while its owner is offline) and sends it on login and on
+  every change; the client puts it in Xaero's third-party waypoint list (never written to the player's own
+  waypoints). Tools dropped into a corpse (corpse mods) are not lost and get none. LostTools / XaeroLostTools.
+  EMI: info pages on the tools (how leveling works), one per family (its stats and perks with their materials, also
+  on each material), the keepsakes (on their materials and Echoing Breath), and respec/engraving (Amethyst Shard, Glow
+  Ink Sac, Ink Sac). TrustyEmi.
+
+Tooltip (appended after Melded's own lines: Melded clears every tooltip line added before its LOWEST handler)
+  Iron Pickaxe the Orefinder **                      <- name tinted by Renown, title from level 10
+  "Old Bess, for Ma"                                 <- engravings
+  Level 7  ||||||----  58%
+  Speed +12%  Reach +0.4  Sturdy 10% (saved 214)    <- real totals, not rank numbers
+  Perk: Momentum  Keepsake: Bound
+  1 point(s) to spend - Shift or an anvil for how     <- only while something waits; else "Shift: details"
+  Full, with Shift held or while an anvil screen is open (Easy Anvils' too), instead of that last line:
+  1 point(s) to spend - at an anvil add 2 Redstone (Speed) / 2 Ender Pearl (Reach) / 2 Obsidian (Sturdy); 3 levels
+  Keepsake offer - at an anvil add Lead (Bound) / Book (Mentor) / Blaze Rod (Quickdraw); 10 levels
+  Respec: anvil + Amethyst Shard, 1 level(s): all points back
+  Engrave a line: anvil + Glow Ink Sac, type the line in the name box; 1 level
+   Momentum: +2% mining speed for each block mined in a row, up to +20%      <- what owned/offered perks do
+  Made by Carson on day 12 (Oct 22, 2026) - 3,214 blocks mined, 87 mobs slain
+   Mined 1,000 blocks (day 40)   Slew the Wither (day 212)
+  Sturdy's "saved" counts the points of wear it skipped (ToolRecord.saved): an invisible stat made visible.
+
+Fits with the pack
+  Honed: the whetstone repairs as before and Trusty doesn't touch the edge; Trusty only counts its strokes (Deeds).
+  Mending, Immersive Enchanting and enchantments: separate; Speed stacks with Efficiency, Sturdy with Unbreaking. Melded traits that already do a thing
+  (Relocation, Lucky, Smelting, Reaching, Resistant, Reaping, Radiant, Submersive, Harvest) were left out of the perk
+  list on purpose. Right Click Harvest keeps right-click harvesting of grown crops.
+  Death: nothing special unless Bound; the corpse holds the tool like any item (owner/party loot only).
+
+Commands (op): /trusty xp <amount> and /trusty reset on the held tool, for testing.
+
+Config  config/trusty.json
+  XP per block / ore / damage / tool action, level cost (250), star thresholds, per-rank stat values, anvil costs,
+  and every material, so the numbers above can be tuned without a rebuild. engraving_length (40), announce (true);
+  materials "engrave" (Glow Ink Sac) and "clear_engraving" (Ink Sac).
+
+Build
+  trusty-src/build.sh, same plain-javac style as honed-src/build.sh; runs test/TrustyCheck.java (curve and star
+  thresholds, unspent points, rounding, Sturdy odds, the same-spot memory, keepsake offers repeatable per tool and roll and never showing an
+  excluded one, record round trip with its story, titles, families' stats and perks) and test/MixinTargetCheck.java against mods/ and the
+  NeoForge client jar (so the vanilla targets are checked too, against the patched classes).
+
+Status 1.7.0 (2026-10-28, elytra + Masterwork): built, TrustyCheck (elytra keepsakes and stats, Skyfarer, Masterwork
+  open/second perk/round trip) and MixinTargetCheck (19 injectors) pass, in mods/. Not yet tested in game (the user's
+  other dev client was running).
+
+Status 1.6.0 (2026-10-27, armor upgrades): built, in mods/, tested in game: levelled + enchanted iron chestplate and a
+  new diamond one at a smithing table -> diamond chestplate with the record (level 4, XP 3000) and Protection II, iron
+  piece used up; "Reforged into Diamond Chestplate" deed on the next gain; both enchanted -> no result; diamond ->
+  netherite upgrade still works and keeps the record.
+
+Status 1.5.0 (2026-10-27, armor): built, in mods/, tested in game: stats as attributes (Plating, Toughness, Breath,
+  Steadiness, Spring, Stride all read back right; the pack's armor rebalance makes iron 8 armor a chestplate and +0.06
+  knockback resistance a piece), absorbed-damage XP and the 10-hit cap per attacker (22 hits, XP stopped at about 10
+  hits' worth), weathering in the Nether (+4 a check, "First used in the Nether"), broken = 0 armor, Unshaken = half,
+  Guard (10 -> 6 then 10), Hard Hat, Ember Lining (burning_time 0.5, magma no damage), Soft Landing (9-block fall: 0
+  vs 6 damage), Light Step (pressure plate stays off), Trailblazer on and off, Danger Sense (red mark below the
+  crosshair for a husk behind), the Guard shield left of the hearts, Headlamp (dark box 10 -> 40 brightness), the
+  tooltip (title, totals, perk, points). Not checked in game: Bracing, Quiet Stride, Sure-footed on ice, Climber
+  walking (step_height reads 1.0), buying armor ranks/perks at the anvil, the EMI armor page, boss deeds on armor.
+
+Status (2026-10-23, 1.3.0: story, gold dot, announcements, EMI pages, Xaero lost-tool waypoints)
+  1.3.0 built and in mods/, not run in game yet. To check for 1.3.0: the gold dot draws over the item (and under
+  nothing it shouldn't); engraving at the anvil (Easy Anvils' name box); the title and engravings on a Melded tool's
+  tooltip; the EMI pages; a death-dropped Everlasting tool shows on Xaero's minimap after a relog and goes when picked
+  up; announcements read well. 1.2.0: sharpening tested in game 2026-10-23 (one count per stroke, deed at 25); the
+  Shift history line needs a real Shift key, unchecked. Still to check in game: Easy Anvils shows the anvil results (its menu runs
+  vanilla createResult only when its two simulated menus agree); Trusty's tooltip lines come after Melded's; felled
+  trees and Liteminer veins give the XP above; Unshaken on a broken Melded tool; Prospector sparks are visible enough;
+  Momentum: if mined blocks pop back, client and server disagree on the streak, and the fix is a small server-to-client
+  packet with the streak (server decides). Also measure XP per hour per tool type against the 250-per-level curve.
+
+Items and art
+  trusty:echoing_breath (stack 16; the glass bottle comes back like Dragon's Breath in a recipe). Needs one 16x16
+  texture, drawn for the mod (not a copy of the vanilla bottle). Lang: en_us.json.
+
+Armor (1.5.0, agreed 2026-10-27)
+  The same system for helmets, chestplates, leggings and boots: the same record, curve, stars, anvil spending, perk at
+  level 5, keepsakes at 10 and ***, titles, engravings, deeds, gold dot, Everlasting waypoints. Families HELMET,
+  CHESTPLATE, LEGGINGS, BOOTS (Family.slot): tags trusty:helmet/chestplate/leggings/boots (#minecraft:head_armor and
+  the rest), and any other ArmorItem by its slot, so modded armor counts without tagging. Shields, wolf and horse
+  armor are not in it; elytras are their own family (1.7.0, see Elytra). Rule from the user: no permanent potion effects (they would take the place of potions,
+  and Ars Elixirum is coming); everything here is an attribute or an event.
+  Earning XP (server, survival/adventure, worn, not broken):
+    - Damage the armor absorbed (DamageContainer ARMOR reduction) from a hit with an attacker entity that isn't you:
+      x xp_per_absorbed (10), split evenly between the Trusty pieces worn (boots and helmets level as fast as the
+      chestplate). No attacker (cactus, magma, falling, suffocation) or a spawner mob: no XP. Only an attacker's first
+      10 hits on players teach (a mob or friend hitting someone who stands still is a farm: tested, one husk gave about
+      40 XP a piece in 15 s); later hits still count in the history.
+    - Weathering: every 20 s in a hard place (the Nether, the End, the Overworld below y 0, under water) each worn piece
+      gets xp_weathering (4), only if you moved 4+ blocks since the last check (not AFK).
+    - Mentor on a worn piece counts for your other gear like a Mentor tool in the hotbar.
+  History: hits taken and damage absorbed (story counts "hits", "absorbed"); deeds 100 / 1,000 / 10,000 hits; a boss
+  slain by you while it is worn (any weapon); first used in the Nether/End; kept; level 10; stars. Titles come from
+  where it took its hits and weathered: of the Deep, the Infernal, the Voidwalker (End), the Tidewalker (water), else
+  the Trusty; a boss deed (dragon, wither) outranks them like on tools.
+  Broken (durability stops at 1, native for every armor piece like tools): no armor points, toughness or knockback
+  resistance and no perks until repaired; Unshaken keeps half the armor and toughness.
+  Stats (per rank; 3 material tiers like tools: Overworld / Nether / End)
+    Sturdy      all armor    5% chance a hit wears nothing  Obsidian / Crying Obsidian / Shulker Shell
+    Plating     all armor    +0.25 armor                    Copper Ingot / Gilded Blackstone / Purpur Block
+    Breath      helmet       +20% longer breath (oxygen_bonus +0.2)   Kelp / Warped Fungus / Chorus Flower
+    Toughness   chestplate   +0.5 armor toughness           Brick / Nether Brick / End Stone Bricks
+    Steadiness  leggings     +4% knockback resistance       Slime Ball / Magma Cream / End Stone
+    Spring      boots        +0.5 block safe fall           Rabbit Hide / Twisting Vines / Chorus Fruit
+    Stride      boots        +2% movement speed             Sugar / Blaze Powder / Popped Chorus Fruit
+    Helmet, chestplate and leggings have 15 rank slots for 13 points, boots 20. Stat materials only need to be unique
+    within a family (Anvil looks only at the piece's own family), so some repeat tool materials.
+  Perks (level 5, pick 1 of 3)
+    Helmet      Hard Hat      falling blocks, anvils and dripstone deal no damage. Pointed Dripstone.
+                Headlamp      you give off light level 12 (LambDynamicLights; client side, old handler API that 4.x
+                              still converts). Glow Berries.
+                Danger Sense  a mob that starts hunting you from outside your view: a soft heartbeat and a red mark
+                              around the crosshair toward it for 2 s (server LivingChangeTargetEvent -> payload).
+                              Spider Eye.
+    Chestplate  Guard         after 20 s unhurt the next hit is cut by 40%; a small shield left of the hearts while
+                              ready. Armadillo Scute.
+                Bracing       while sneaking: no knockback, -20% damage from in front. Shield.
+                Ember Lining  burning lasts half as long (burning_time), magma blocks and campfires don't hurt.
+                              Magma Cream.
+    Leggings    Quiet Stride  your steps and swimming make no vibrations (sculk, Warden), mobs notice you 30% later
+                              (visibility). White Wool.
+                Sure-footed   no sliding on ice (friction capped, LivingEntityMixin), soul sand and honey don't slow
+                              you (movement_efficiency). Packed Ice.
+                Climber       walk up full blocks (step_height +0.4). Ladder.
+    Boots       Soft Landing  falls under 10 blocks don't hurt (safe_fall_distance +7) and land without a vibration.
+                              Hay Bale.
+                Trailblazer   +20% speed on paths, gravel and built roads (block tag trusty:trail). Compass.
+                Light Step    pressure plates and tripwires ignore you, farmland isn't trampled. Rabbit's Foot.
+  Keepsakes for armor: Bound, Everlasting, Mentor (while worn), Unshaken (half protection when broken), Tireless
+  (while worn: mining, attacking, sprinting and jumping cost no hunger). Veteran and Quickdraw are tools only.
+  Upgrading (1.6.0, user 2026-10-27): crafting a better piece starts from an empty record, so a levelled iron chestplate
+  couldn't become diamond. Smithing table, no template (Reforge, recipe type trusty:reforge, data/trusty/recipe/
+  reforge.json): a piece with a record and a piece without one, same family, either slot -> the record-less piece with
+  the old one's record, enchantments, name and trim; the old piece is used up. The new piece is still crafted at full
+  cost, so this saves only the levels (and enchantments, which Immersive Enchanting prices the same on any material).
+  No match when both are enchanted (nothing silently lost). Armor only: tools upgrade in place (Melded head swaps,
+  diamond -> netherite smithing). The deed "Reforged into Diamond Chestplate" comes from Xp's form check on the next
+  gain. Every armor piece counts as a base ingredient, so shift-click still feeds the netherite upgrade and trims; the
+  second piece is placed by hand. EMI can't show the recipe (not a SmithingTransformRecipe): a line on the armor page.
+  Field repair: Honed 1.2.0's Armorer's Patch Kit (see honed-src/DESIGN.txt); Trusty doesn't count patches.
+
+Elytra (1.7.0, user 2026-10-28: top-tier reward ideas 1 and 4)
+  Family ELYTRA (chest slot, tag trusty:elytra, and any other ElytraItem): the same record, curve, stars, anvil, perk at
+  5, keepsakes at 10 and ***, titles, engravings, deeds, gold dot.
+  XP: flying it. Every 20 ticks the blocks glided since the last check (steps over 5 blocks skipped: teleports, portals)
+  x xp_per_flown_block (0.025: 40 blocks = 1 XP; rockets count), story counts "flown" plus the place (nether, end, or
+  "sky" for the Overworld). Deeds at 10,000 / 100,000 / 1,000,000 blocks. Boss deeds while worn like armor.
+  Title: of the Infernal / the Voidwalker by place, else "the Skyfarer" (sky).
+  Stats (5% / 10% a rank, materials Overworld / Nether / End)
+    Sturdy      as armor
+    Glide       -5% of vanilla's air drag (the 0.99 a tick in LivingEntity.travel): longer, faster glides.
+                Feather / Ghast Tear / Chorus Flower
+    Thrust      +10% firework rocket burn time (the rocket's lifetime, set when it attaches).
+                Gunpowder / Blaze Powder / Dragon's Breath
+  Perks (level 5)
+    Tailwind    the pack's wind behind you pushes your glide (forevercraft_fixes ClientWind; does nothing without it).
+                1% of the tailwind a tick, which settles at about the wind's speed on top of yours. Wind Charge.
+    Updraft     a lit campfire, fire, magma or lava as the first block up to 24 below you lifts you +0.05 a tick, up
+                to 0.25 a tick climb: thermals. Campfire.
+    Crash Pad   flying into a wall (fly_into_wall) does no damage. Slime Block.
+  Keepsakes: Bound, Everlasting, Mentor, Unshaken (Perk.forElytra). Unshaken: a broken elytra still flies
+  (ElytraItem.isFlyEnabled), at half Glide and Thrust and with no perk. Never wears past its last point (Tools.keepWhole).
+  Client side: Glide, Tailwind and Updraft act where the player moves (the client); Thrust where rockets are made (the
+  server). ElytraFlight, ElytraFlightMixin, ElytraItemMixin, FireworkThrustMixin.
+
+Masterwork (1.7.0, user 2026-10-28: "Both")
+  A level 10 piece (tool, armor or elytra) + a Dragon Scale (material "masterwork") at an anvil, 20 levels
+  (masterwork_levels): a Masterwork. The name gets a ✦; deed "Made a Masterwork".
+  It may then take a second perk: the material of one of its family's other two perks, perk_levels, like the first.
+  Every stat goes to rank 6 (max_rank + 1); the sixth rank costs the End material. More room, not more points: points
+  still come only from levels and stars, so it lets a piece push its favourite stats further.
+  Stored in the record's story (Story.masterwork: "" none, "*" open, else the second perk's id), because ToolRecord's
+  codec is at the 16-field limit. ToolRecord.has() counts it like the first perk.
+  Dragon Scale (trusty:dragon_scale, epic): no recipe. Standalone Trusty never gives it; the pack does
+  (forevercraft_fixes DragonHoard: one to every player who did 10+ damage to each Ender Dragon, with 25 silver and an
+  ancient book). Texture: art/draw_dragon_scale.py.
+
+Not in Trusty (ideas left out on purpose)
+  Bows, crossbows, shields and fishing rods. Natural-spawn mob farms
+  (dark rooms) still give XP: that is still fighting. Tool XP never turns into durability (no new repair mechanics,
+  same rule as Honed).

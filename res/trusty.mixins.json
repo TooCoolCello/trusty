@@ -1,0 +1,26 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.trusty.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "BlockMixin",
+    "ElytraFlightMixin",
+    "ElytraItemMixin",
+    "EntityTriggersMixin",
+    "FireworkThrustMixin",
+    "HonedSharpenMixin",
+    "ItemStackWearMixin",
+    "LiteminerVeinMixin",
+    "LivingEntityFrictionMixin",
+    "MeldedUnshakenMixin",
+    "MeldedUnshakenSpeedMixin",
+    "MeldedWearMixin",
+    "PlayerMixin",
+    "ServerPlayerMixin",
+    "TreePhysicsLogsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

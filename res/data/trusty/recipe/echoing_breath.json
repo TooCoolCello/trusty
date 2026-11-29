@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "minecraft:dragon_breath"},
+    {"item": "minecraft:echo_shard"}
+  ],
+  "result": {"id": "trusty:echoing_breath", "count": 1}
+}
