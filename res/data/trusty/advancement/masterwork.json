@@ -1,0 +1,22 @@
+{
+  "display": {
+    "icon": {
+      "id": "trusty:dragon_scale"
+    },
+    "title": {
+      "translate": "advancements.trusty.masterwork.title"
+    },
+    "description": {
+      "translate": "advancements.trusty.masterwork.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "done": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "parent": "trusty:keepsake"
+}

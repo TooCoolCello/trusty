@@ -11,6 +11,7 @@ import net.minecraft.util.StringUtil;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AnvilUpdateEvent;
+import net.neoforged.neoforge.event.entity.player.AnvilRepairEvent;
 
 /**
  * Spending at the anvil: tool or armor piece in the left slot, a material in the right. The material says what it buys: a stat rank,
@@ -38,6 +39,17 @@ public final class Anvil {
 
     static void register() {
         NeoForge.EVENT_BUS.addListener(AnvilUpdateEvent.class, Anvil::update);
+        NeoForge.EVENT_BUS.addListener(AnvilRepairEvent.class, Anvil::taken);
+    }
+
+    // The output is taken: what the record gained over the left slot's names the advancement.
+    private static void taken(AnvilRepairEvent e) {
+        ToolRecord before = Tools.get(e.getLeft()), after = Tools.get(e.getOutput());
+        if (before == null || after == null) return;
+        if (after.spentRanks() > before.spentRanks()) Trusty.grant(e.getEntity(), "point");
+        if (before.perk().isEmpty() && !after.perk().isEmpty()) Trusty.grant(e.getEntity(), "perk");
+        if (after.keepsakes().size() > before.keepsakes().size()) Trusty.grant(e.getEntity(), "keepsake");
+        if (after.masterwork() && !before.masterwork()) Trusty.grant(e.getEntity(), "masterwork");
     }
 
     private static void update(AnvilUpdateEvent e) {

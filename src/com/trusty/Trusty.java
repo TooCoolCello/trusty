@@ -27,6 +27,13 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 @Mod(Trusty.MOD_ID)
 public final class Trusty {
     public static final String MOD_ID = "trusty";
+
+    /** Awards one of the mod's advancements (data/trusty/advancement): their "done" criterion is only given here. */
+    static void grant(net.minecraft.world.entity.player.Player player, String id) {
+        if (!(player instanceof net.minecraft.server.level.ServerPlayer p)) return;
+        var advancement = p.server.getAdvancements().get(ResourceLocation.fromNamespaceAndPath(MOD_ID, id));
+        if (advancement != null) p.getAdvancements().award(advancement, "done");
+    }
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);
     private static final DeferredRegister.DataComponents COMPONENTS = DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, MOD_ID);
     private static final DeferredRegister<RecipeSerializer<?>> SERIALIZERS = DeferredRegister.create(Registries.RECIPE_SERIALIZER, MOD_ID);

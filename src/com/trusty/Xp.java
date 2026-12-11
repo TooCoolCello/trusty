@@ -246,7 +246,10 @@ public final class Xp {
         ToolRecord.Story story = after.story();
         String form = form(tool);
         if (!form.equals(story.form())) {
-            if (!story.form().isEmpty()) after = after.withDeed("reforge/" + form, day);
+            if (!story.form().isEmpty()) {
+                after = after.withDeed("reforge/" + form, day);
+                Trusty.grant(p, "reforge");
+            }
             after = after.withStory(story = story.withForm(form));
         }
         for (int n : KEPT_DEEDS) if (day - after.madeDay() >= n) after = after.withDeed("kept/" + n, day);
@@ -271,6 +274,9 @@ public final class Xp {
             announce(p, Component.translatable("trusty.announce.level", p.getDisplayName(), title(tool)));
         if (stars >= Config.STARS.length && Tools.stars(before) < Config.STARS.length)
             announce(p, Component.translatable("trusty.announce.stars", p.getDisplayName(), title(tool)));
+
+        if (level > Tools.level(before)) Trusty.grant(p, "root");
+        if (level >= Rules.MAX_LEVEL) Trusty.grant(p, "level_10");
 
         Component name = tool.getHoverName();
         Component told = null;

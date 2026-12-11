@@ -268,5 +268,19 @@
   "emi.trusty.masterwork.source": "Dragon Scales come only from the Ender Dragon: every player who fought it gets one each time it dies.",
   "trusty.command.not_a_tool": "Hold a tool, weapon or armor piece that Trusty levels",
   "trusty.command.xp": "XP %s, level %s, stars %s",
-  "trusty.command.reset": "Trusty record removed"
+  "trusty.command.reset": "Trusty record removed",
+  "advancements.trusty.root.title": "Trusty",
+  "advancements.trusty.root.description": "Use a tool until it levels up",
+  "advancements.trusty.point.title": "Well Spent",
+  "advancements.trusty.point.description": "Spend a tool's point on a stat at an anvil",
+  "advancements.trusty.perk.title": "A Knack for It",
+  "advancements.trusty.perk.description": "Choose a perk for a level 5 tool",
+  "advancements.trusty.level_10.title": "Old Friend",
+  "advancements.trusty.level_10.description": "Bring a tool to level 10",
+  "advancements.trusty.keepsake.title": "Something to Keep",
+  "advancements.trusty.keepsake.description": "Choose a keepsake",
+  "advancements.trusty.masterwork.title": "Masterwork",
+  "advancements.trusty.masterwork.description": "Make a level 10 tool a Masterwork with a Dragon Scale",
+  "advancements.trusty.reforge.title": "Same Tool, New Head",
+  "advancements.trusty.reforge.description": "Change what a leveled tool is made of, then put it to work"
 }
