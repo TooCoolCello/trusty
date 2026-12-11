@@ -24,6 +24,11 @@ import net.minecraft.world.item.Items;
 public final class TrustyEmi implements EmiPlugin {
     @Override
     public void register(EmiRegistry registry) {
+        // Keep EMI's item list off the anvil panel (AnvilPanel).
+        registry.addGenericExclusionArea((screen, out) -> {
+            int[] a = AnvilPanel.area(screen);
+            if (a != null) out.accept(new dev.emi.emi.api.widget.Bounds(a[0], a[1], a[2], a[3]));
+        });
         List<EmiIngredient> tools = new ArrayList<>(), armor = new ArrayList<>();
         for (Family f : Family.values()) if (f != Family.ELYTRA) (f.armor() ? armor : tools).add(EmiIngredient.of(f.tag));
         page(registry, "elytra_leveling", List.of(EmiIngredient.of(Family.ELYTRA.tag)), List.of(

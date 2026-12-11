@@ -1,5 +1,7 @@
 Trusty (mod id: trusty) - design, agreed 2026-10-22; 1.1.0 changes agreed 2026-10-23; 1.3.0 (story, map, EMI) 2026-10-23;
-1.5.0 armor 2026-10-27 (see Armor); 1.7.0 elytra + Masterwork 2026-10-28 (see Elytra, Masterwork)
+1.5.0 armor 2026-10-27 (see Armor); 1.7.0 elytra + Masterwork 2026-10-28 (see Elytra, Masterwork);
+1.8.0 anvil panel, tooltip XP bar, milestones, slot marks 2026-11-29 (see Anvil panel and milestones);
+  Slipstream replaces the elytra's Tailwind perk 2026-12-02 (see Elytra)
 
 What it is
   Tools and melee weapons learn from the work they do. A tool earns XP, levels up to 10, and every level gives a
@@ -178,10 +180,8 @@ Story (1.3.0; ToolRecord.story: form, epithet, engravings, counts)
   after the name in the tooltip and in announcements. Rules.epithet; Xp counts the kinds per block.
   Engraving: anvil, tool + Glow Ink Sac, a line typed in the name box (not a new name): carved under the name in grey
   italics, in quotes; 1 level, up to 2 lines of 40 letters (engraving_length). Anvil + Ink Sac clears them (1 level).
-  Gold dot: a small gold dot in the corner of the tool's slot while points, the perk or a keepsake offer wait.
-  1.6.2 (user 2026-10-27): drawn as a tiny gold star in screen pixels, not GUI pixels: 11 px wide at GUI scale 3
-  (3.67 GUI px at any scale), 16 samples a pixel for anti-aliased edges, a 1 px dark rim, light-to-deep gold. One
-  marker only: it means "something waits at the anvil", not the Renown stars (those are the name's ★ in the tooltip).
+  Gold dot (1.3.0-1.7.0): a small gold star in the slot's corner while something waited at the anvil. Replaced in
+  1.8.0 by the slot marks (see Anvil panel and milestones).
   Announcements (announce, default on): server chat when a tool reaches level 10, earns its third star, or slays a
   boss: "Carson's Old Bess the Feller reached level 10".
 
@@ -346,14 +346,15 @@ Elytra (1.7.0, user 2026-10-28: top-tier reward ideas 1 and 4)
     Thrust      +10% firework rocket burn time (the rocket's lifetime, set when it attaches).
                 Gunpowder / Blaze Powder / Dragon's Breath
   Perks (level 5)
-    Tailwind    the pack's wind behind you pushes your glide (forevercraft_fixes ClientWind; does nothing without it).
-                1% of the tailwind a tick, which settles at about the wind's speed on top of yours. Wind Charge.
+    Slipstream  (id tailwind, kept for saved items; 1.8.0 replaced the old wind push, the pack has no wind now) while
+                gliding in a dive (falling faster than 0.1 a tick, looking down) 15% less air drag, multiplied on top
+                of Glide. Wind Charge.
     Updraft     a lit campfire, fire, magma or lava as the first block up to 24 below you lifts you +0.05 a tick, up
                 to 0.25 a tick climb: thermals. Campfire.
     Crash Pad   flying into a wall (fly_into_wall) does no damage. Slime Block.
   Keepsakes: Bound, Everlasting, Mentor, Unshaken (Perk.forElytra). Unshaken: a broken elytra still flies
   (ElytraItem.isFlyEnabled), at half Glide and Thrust and with no perk. Never wears past its last point (Tools.keepWhole).
-  Client side: Glide, Tailwind and Updraft act where the player moves (the client); Thrust where rockets are made (the
+  Client side: Glide, Slipstream and Updraft act where the player moves (the client); Thrust where rockets are made (the
   server). ElytraFlight, ElytraFlightMixin, ElytraItemMixin, FireworkThrustMixin.
 
 Masterwork (1.7.0, user 2026-10-28: "Both")
@@ -372,3 +373,71 @@ Not in Trusty (ideas left out on purpose)
   Bows, crossbows, shields and fishing rods. Natural-spawn mob farms
   (dark rooms) still give XP: that is still fighting. Tool XP never turns into durability (no new repair mechanics,
   same rule as Honed).
+
+Anvil panel and milestones (1.8.0, user 2026-11-29; reference images in art/reference)
+  Milestones: the level 5 perk, the level 10 keepsake offer and the last star's second keepsake offer
+  (Rules.milestone; the perk first when both wait). While one waits the piece earns no XP past it: XP stops at 3,750,
+  13,750 or 60,000 (Rules.milestoneXp / held, in Xp.gain; the history still counts). A piece already past one keeps its
+  XP and earns none until it is taken. Reaching one: action bar "... reached level 5 - choose its perk at an anvil".
+  /trusty xp skips the hold (testing). Unspent stat points are not milestones (user's choice).
+  Slot marks (TrustyClient.marks, item decorator): the Renown stars, one per star in a row from the top-left corner,
+  all one colour, for good; and a "!" in the top-right corner, sticking 2 GUI px out above the item, while a milestone
+  waits that its owner hasn't hovered. Sprites textures/gui/sprites/slot/renown_star and milestone (PLACEHOLDERS: the
+  user draws the real ones), drawn in screen pixels with every sprite pixel a whole number of them, sized to about
+  3.7 GUI px (star width) and 4.3 GUI px ("!" height). Hovering the piece in your own inventory (any container screen,
+  creative too) sends Seen(inventory slot); the server marks that milestone seen in the record's story (Story.seen),
+  so the "!" stays gone after a relog or a chest, and comes back for the next milestone.
+  Tooltip: the "Level 7 ||||" line is swapped for a drawn bar (LevelBar, RenderTooltipEvent.GatherComponents, the way
+  AppleSkin adds its food bar, so Melded's rebuilt lines and Obscure Tooltips keep it): "Level 7 58%", points to
+  spend on the right, the shaded XP bar under it. If the swap can't find the line, the old text line stays. A
+  waiting milestone adds a yellow line: "Milestone: a perk to choose - put it in an anvil (XP waits until then)".
+  Anvil panel (AnvilPanel): flush to the right edge of the anvil (vanilla's and Easy Anvils' ModAnvilScreen, which
+  extends AnvilScreen), drawn in the Foreground event, while the left slot holds a Trusty piece; the anvil itself is
+  untouched. Display only: it asks the same Anvil.choose the server's AnvilUpdateEvent runs (a material checked by
+  its config key, so the rules aren't copied; test/TrustyCheck covers what each material does), reading the record
+  and the name box (AnvilMenuAccessor). 150 GUI px wide (fits GUI scale 4 at 1080p); hidden when the screen is too
+  narrow. Perk, second perk, keepsake, reroll and Masterwork panels are the anvil's height; the status panel (empty or
+  other right slot, rank, respec, engraving, repair) is as tall as its content.
+    Status: name (title, stars), level and %, XP bar, a row per stat (the material for its next rank in a slot, its
+    total, rank pips; a rank being bought shows its new pip green and the new total), perks and keepsakes owned,
+    Honed's Edge/Fit and Keen (honed:edge / honed:keen by name, only with Honed; a repair here shows "Edge 85% ->
+    100%" from the real result slot), the waiting milestone and points, and "Also takes": every other material it
+    takes now (hover for what it does).
+    Cards: three cards (the real item in a slot, name, short line perk.trusty.<id>.short; hover for the full one); the
+    right-slot one outlined gold, the others dimmed; a Masterwork's first perk "already chosen"; a reroll dims the
+    open offer, or outlines the keepsake to be forgotten in red.
+    Masterwork: purple frame, "+ a second perk", "stats can reach rank 6", every stat with its sixth pip in purple.
+  Sprites: textures/gui/sprites/anvil_panel (panel, panel_masterwork, card, card_selected, card_removed, slot, bar
+  nine-slice; bar_fill, pips), dark to match Recolourful Containers DARK; art/draw_anvil_panel.py makes them.
+  EMI: a generic exclusion area over the panel's column (from the panel down) while an anvil is open, fixed so EMI
+  lays its list out once.
+
+Milestones made big (1.9.0, user 2026-12-11; built, not yet tested in game)
+  - Rule unchanged, confirmed by the user: only milestones hold XP; unspent stat points never do and pile up; the
+    level 5 perk can be chosen with points unspent.
+  - Anvil panel: "Also takes" is gone. With nothing in the right slot a waiting choice (milestone perk, keepsake offer,
+    a Masterwork's second perk) takes the whole panel over as three cards, none selected, in a pulsing gold frame;
+    holding Shift shows the stats panel. The user chose take-over over a second panel on the left.
+    Masterwork (optional, no XP hold) is a purple card at the bottom of the stats panel, not a take-over: it would
+    hide the stats for good on every level 10 piece that never becomes one.
+    Under it a quiet row of slots, no heading: respec (amethyst), reroll, engrave, clear engraving.
+  - Held XP bar (tooltip and panel): full, light blue, a white sheen crossing left to right every 1.8 s, motes rising
+    off it (AnvilPanel.bar, all from the clock). The level label turns blue and drops its percent.
+  - Tooltip icons at the right end of the level row (LevelBar), 9 x 9 GUI sprites textures/gui/sprites/tooltip
+    (PLACEHOLDERS, the user redraws): milestone (anvil with "!") while XP is held, token + count for unspent points.
+    They replace the yellow milestone line and "N point(s) to spend"; the words are under Shift.
+    Not in the tooltip's true top-right corner: Obscure Tooltips draws the name row itself and cancels vanilla's
+    tooltip render, so the name line is left alone. Honed's keen sparkle sits on Honed's durability row.
+
+1.9.1 (user 2026-12-11; built, not yet tested in game)
+  - The tooltip is short in an open anvil too (it used to expand there and covered the panel); Shift still expands it.
+  - Panel button: while a choice waits (right slot empty) a small button switches cards <-> stats ("Stats" beside the
+    hint, "Choices" beside the name). Replaces holding Shift. AnvilPanel.click (ScreenEvent.MouseButtonPressed.Pre),
+    client only; the choice resets to cards when the left slot empties.
+  - Tooltip stat line: each of the family's stats as a symbol and its rank pips (StatPips, three to a row), shown once
+    a rank is bought or a point waits. Totals ("Speed +12%") are the fallback text and show under Shift.
+    Symbols: textures/gui/sprites/stat/<stat id>.png, 9 x 9, all 13 PLACEHOLDERS for the user to redraw.
+  - Tooltip icons milestone and token are now the user's art.
+
+Status 1.8.0 (2026-11-29): built, TrustyCheck (milestones, holds, seen, what each anvil material does) and
+  MixinTargetCheck pass, texlint passes the 14 new sprites. Not yet seen in game.

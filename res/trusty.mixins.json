@@ -4,6 +4,7 @@
   "package": "com.trusty.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AnvilMenuAccessor",
     "BlockMixin",
     "ElytraFlightMixin",
     "ElytraItemMixin",

@@ -7,7 +7,7 @@ import java.util.Locale;
 /**
  * Level 5 family perks (pick 1 of the 3 of the tool's or armor piece's family) and level 10 keepsakes (family null;
  * pick 1 of 3 offered at random, a second one at three stars). What they do: Bonuses (both sides), PerkEvents and
- * ArmorEvents (server), ArmorClient (Danger Sense, Guard, Headlamp), ElytraFlight (Tailwind, Updraft; Crash Pad is in
+ * ArmorEvents (server), ArmorClient (Danger Sense, Guard, Headlamp), ElytraFlight (Slipstream, Updraft; Crash Pad is in
  * ArmorEvents). A Masterwork takes a second perk of its family (ToolRecord.Story.masterwork).
  */
 public enum Perk {
@@ -35,7 +35,7 @@ public enum Perk {
     SOFT_LANDING(Family.BOOTS, "minecraft:hay_block"),
     TRAILBLAZER(Family.BOOTS, "minecraft:compass"),
     LIGHT_STEP(Family.BOOTS, "minecraft:rabbit_foot"),
-    TAILWIND(Family.ELYTRA, "minecraft:wind_charge"),
+    TAILWIND(Family.ELYTRA, "minecraft:wind_charge"), // shown as Slipstream; the id "tailwind" stays for saved items
     UPDRAFT(Family.ELYTRA, "minecraft:campfire"),
     CRASH_PAD(Family.ELYTRA, "minecraft:slime_block"),
     BOUND(true, true, "minecraft:lead"),

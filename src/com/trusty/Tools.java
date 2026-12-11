@@ -29,6 +29,17 @@ public final class Tools {
         return Rules.unspent(level(r), stars(r), r.spentRanks());
     }
 
+    /** The milestone waiting at the anvil ("perk", "keepsake", "second_keepsake") or "" (Rules.milestone). */
+    public static String milestone(ToolRecord r) {
+        return Rules.milestone(level(r), !r.perk().isEmpty(), r.keepsakes().size(), !r.offer().isEmpty());
+    }
+
+    /** A milestone waits that its owner hasn't hovered yet: the slot shows a "!". */
+    public static boolean unseen(ToolRecord r) {
+        String m = milestone(r);
+        return !m.isEmpty() && !m.equals(r.story().seen());
+    }
+
     /** Ranks a stat can reach: one more on a Masterwork. */
     public static int maxRank(ToolRecord r) {
         return Config.MAX_RANK + (r.masterwork() ? 1 : 0);

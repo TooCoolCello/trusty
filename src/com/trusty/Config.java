@@ -35,8 +35,13 @@ final class Config {
 
     static {
         JsonObject json = new JsonObject();
-        Path file = FMLPaths.CONFIGDIR.get().resolve("trusty.json");
-        if (Files.isRegularFile(file)) try {
+        Path file = null;
+        try {
+            file = FMLPaths.CONFIGDIR.get().resolve("trusty.json");
+        } catch (LinkageError e) {
+            // Off the game (test/TrustyCheck.java): no FML, the defaults.
+        }
+        if (file != null && Files.isRegularFile(file)) try {
             json = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
         } catch (IOException | RuntimeException e) {
             LoggerFactory.getLogger(Config.class).warn("Trusty: couldn't read {}, using the defaults", file, e);
@@ -98,6 +103,7 @@ final class Config {
         MATERIALS.put("engrave", "minecraft:glow_ink_sac");
         MATERIALS.put("clear_engraving", "minecraft:ink_sac");
         MATERIALS.put("masterwork", "trusty:dragon_scale");
+        MATERIALS.put("reroll", "trusty:echoing_breath");
         if (json.get("materials") instanceof JsonElement m && m.isJsonObject())
             for (var e : m.getAsJsonObject().entrySet()) if (e.getValue().isJsonPrimitive()) MATERIALS.put(e.getKey(), e.getValue().getAsString());
     }
@@ -115,7 +121,12 @@ final class Config {
 
     /** The material that buys this rank of a stat (a Masterwork's sixth rank: the last tier's, the End's). */
     static Item statMaterial(Stat stat, int rank) {
-        return material(stat.materialKey(Math.min(Rules.materialTier(rank, MATERIAL_TIERS), stat.defaultMaterials.length - 1)));
+        return material(statKey(stat, rank));
+    }
+
+    /** The "materials" key of the material that buys this rank of a stat. */
+    static String statKey(Stat stat, int rank) {
+        return stat.materialKey(Math.min(Rules.materialTier(rank, MATERIAL_TIERS), stat.defaultMaterials.length - 1));
     }
 
     /** The anvil material for a stat/perk id or "respec"; air (matches nothing) if the id is no item. */

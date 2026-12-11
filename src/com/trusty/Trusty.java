@@ -61,6 +61,7 @@ public final class Trusty {
         LostTools.register();
         modBus.addListener(RegisterPayloadHandlersEvent.class, LostTools::payloads);
         modBus.addListener(RegisterPayloadHandlersEvent.class, ArmorEvents::payloads);
+        modBus.addListener(RegisterPayloadHandlersEvent.class, Seen::payloads);
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, Trusty::commands);
         if (FMLEnvironment.dist.isClient()) TrustyClient.register(modBus);
     }

@@ -180,6 +180,8 @@ public final class Xp {
         ToolRecord r = Tools.get(tool);
         if (r == null) r = fresh(p);
         else if (earned == 0 && blocks == 0 && kills == 0 && kinds.isEmpty() && (deed == null || r.hasDeed(deed))) return;
+        // A milestone waiting at the anvil holds the XP where it is; the history still counts.
+        earned = Rules.held(r.xp(), earned, Rules.milestoneXp(Tools.milestone(r), Config.LEVEL_COST, Config.STARS));
         ToolRecord.Story story = r.story();
         for (var k : kinds.entrySet()) story = story.withCount(k.getKey(), k.getValue());
         ToolRecord after = r.withProgress(earned, blocks, kills).withStory(story);
@@ -272,7 +274,8 @@ public final class Xp {
 
         Component name = tool.getHoverName();
         Component told = null;
-        if (before.offer().isEmpty() && !after.offer().isEmpty()) told = Component.translatable("trusty.message.offer", name);
+        String milestone = Tools.milestone(after);
+        if (!milestone.isEmpty() && !milestone.equals(Tools.milestone(before))) told = Component.translatable("trusty.message.milestone." + milestone, name);
         else if (stars > Tools.stars(before)) told = Component.translatable("trusty.message.star", name, "★".repeat(stars));
         else if (level > Tools.level(before)) told = Component.translatable("trusty.message.level", name, level, Tools.unspent(after));
         if (told == null) return;

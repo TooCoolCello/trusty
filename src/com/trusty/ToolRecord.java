@@ -33,17 +33,19 @@ public record ToolRecord(int xp, Map<String, Integer> ranks, String perk, List<S
      * for the reforge deeds; epithet: its title, fixed at level 10 from what it did most (Xp.epithet); engravings: lines
      * carved at the anvil (kept here, not as lore: Melded's tooltip drops lore lines); counts: what it did, by kind;
      * masterwork: "" until it is made a Masterwork at the anvil, then MASTERWORK_OPEN until its second family perk is
-     * chosen, then that perk's id. (Here rather than in the record: a record codec takes at most 16 fields.)
+     * chosen, then that perk's id; seen: the last milestone (Rules.milestone) its owner has looked at, so the slot's "!"
+     * shows only for a new one. (Here rather than in the record: a record codec takes at most 16 fields.)
      */
-    public record Story(String form, String epithet, List<String> engravings, Map<String, Integer> counts, String masterwork) {
+    public record Story(String form, String epithet, List<String> engravings, Map<String, Integer> counts, String masterwork, String seen) {
         public static final String MASTERWORK_OPEN = "*";
-        public static final Story EMPTY = new Story("", "", List.of(), Map.of(), "");
+        public static final Story EMPTY = new Story("", "", List.of(), Map.of(), "", "");
         static final Codec<Story> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.STRING.optionalFieldOf("form", "").forGetter(Story::form),
             Codec.STRING.optionalFieldOf("epithet", "").forGetter(Story::epithet),
             Codec.STRING.listOf().optionalFieldOf("engravings", List.of()).forGetter(Story::engravings),
             Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("counts", Map.of()).forGetter(Story::counts),
-            Codec.STRING.optionalFieldOf("masterwork", "").forGetter(Story::masterwork)
+            Codec.STRING.optionalFieldOf("masterwork", "").forGetter(Story::masterwork),
+            Codec.STRING.optionalFieldOf("seen", "").forGetter(Story::seen)
         ).apply(i, Story::new));
 
         public Story {
@@ -56,26 +58,30 @@ public record ToolRecord(int xp, Map<String, Integer> ranks, String perk, List<S
         }
 
         public Story withForm(String newForm) {
-            return new Story(newForm, epithet, engravings, counts, masterwork);
+            return new Story(newForm, epithet, engravings, counts, masterwork, seen);
         }
 
         public Story withEpithet(String newEpithet) {
-            return new Story(form, newEpithet, engravings, counts, masterwork);
+            return new Story(form, newEpithet, engravings, counts, masterwork, seen);
         }
 
         public Story withEngravings(List<String> newEngravings) {
-            return new Story(form, epithet, newEngravings, counts, masterwork);
+            return new Story(form, epithet, newEngravings, counts, masterwork, seen);
         }
 
         public Story withCount(String kind, int more) {
             if (more == 0) return this;
             Map<String, Integer> m = new HashMap<>(counts);
             m.merge(kind, more, Integer::sum);
-            return new Story(form, epithet, engravings, m, masterwork);
+            return new Story(form, epithet, engravings, m, masterwork, seen);
         }
 
         public Story withMasterwork(String newMasterwork) {
-            return new Story(form, epithet, engravings, counts, newMasterwork);
+            return new Story(form, epithet, engravings, counts, newMasterwork, seen);
+        }
+
+        public Story withSeen(String milestone) {
+            return new Story(form, epithet, engravings, counts, masterwork, milestone);
         }
     }
 

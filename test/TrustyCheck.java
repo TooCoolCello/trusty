@@ -1,10 +1,12 @@
 import com.google.gson.JsonElement;
 import com.mojang.serialization.JsonOps;
+import com.trusty.Anvil;
 import com.trusty.Family;
 import com.trusty.Perk;
 import com.trusty.Rules;
 import com.trusty.Stat;
 import com.trusty.ToolRecord;
+import com.trusty.Tools;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -126,6 +128,55 @@ public class TrustyCheck {
             for (String k : Perk.keepsakeIds(f)) all.add((String) field(Perk.byId(k), "defaultMaterial"));
             check(Set.copyOf(all).size() == all.size(), f + " anvil materials all differ: " + all);
         }
+        // Milestones (1.8.0): the level 5 perk, the level 10 keepsake and the last star's keepsake hold the XP until taken.
+        check(Rules.milestone(5, false, 0, false).equals("perk") && Rules.milestone(4, false, 0, false).isEmpty(), "perk milestone at level 5");
+        check(Rules.milestone(10, true, 0, true).equals("keepsake") && Rules.milestone(10, true, 1, true).equals("second_keepsake")
+            && Rules.milestone(10, true, 1, false).isEmpty(), "keepsake milestones");
+        check(Rules.milestoneXp("perk", base, stars) == 3_750 && Rules.milestoneXp("keepsake", base, stars) == 13_750
+            && Rules.milestoneXp("second_keepsake", base, stars) == 60_000 && Rules.milestoneXp("", base, stars) == Long.MAX_VALUE, "milestone caps");
+        check(Rules.held(3_700, 80, 3_750) == 50 && Rules.held(3_750, 80, 3_750) == 0 && Rules.held(5_000, 80, 3_750) == 0
+            && Rules.held(100, 80, Long.MAX_VALUE) == 80, "XP held at a milestone; a tool already past one keeps its XP and earns none");
+        ToolRecord five = ToolRecord.fresh("Carson", 7L, 0, 0).withProgress(3_750, 0, 0);
+        check(Tools.unseen(five) && !Tools.unseen(five.withStory(five.story().withSeen("perk"))), "a new milestone is unseen until hovered");
+        ToolRecord ten = five.withPerk("momentum").withProgress(10_000, 0, 0).withKeepsakes(List.of(), List.of("bound", "mentor", "quickdraw"), 1)
+            .withStory(ToolRecord.Story.EMPTY.withSeen("perk"));
+        check(Tools.milestone(ten).equals("keepsake") && Tools.unseen(ten), "the keepsake offer is a new milestone after the perk was seen");
+
+        // What a right-slot material would do (Anvil.choose: the server's AnvilUpdateEvent and the client's panel).
+        String n = "Iron Pickaxe";
+        Anvil.Choice c = Anvil.choose(Family.DIGGER, five, k -> k.equals("momentum"), 1, n, n, 0);
+        check(c != null && c.kind() == Anvil.Kind.PERK && c.id().equals("momentum") && c.levels() == 5 && c.record().perk().equals("momentum"), "sugar buys Momentum");
+        check(Anvil.choose(Family.DIGGER, five, k -> k.equals("leaf_cutter"), 1, n, n, 0) == null, "an axe perk's material does nothing on a pickaxe");
+        check(Anvil.choose(Family.DIGGER, five.withProgress(-3_000, 0, 0), k -> k.equals("momentum"), 1, n, n, 0) == null, "no perk below level 5");
+        c = Anvil.choose(Family.DIGGER, five, k -> k.equals("speed"), 2, n, n, 0);
+        check(c != null && c.kind() == Anvil.Kind.RANK && c.id().equals("speed") && c.items() == 2 && c.record().rank("speed") == 1, "2 redstone buy Speed 1");
+        check(Anvil.choose(Family.DIGGER, five, k -> k.equals("speed"), 1, n, n, 0) == null, "one redstone isn't enough");
+        check(Anvil.choose(Family.DIGGER, five, k -> k.equals("speed_2"), 2, n, n, 0) == null, "the Nether material can't buy rank 1");
+        check(Anvil.choose(Family.DIGGER, ToolRecord.fresh("Carson", 7L, 0, 0), k -> k.equals("speed"), 2, n, n, 0) == null, "no points, no rank");
+        c = Anvil.choose(Family.DIGGER, ten, k -> k.equals("bound"), 1, n, n, 0);
+        check(c != null && c.kind() == Anvil.Kind.KEEPSAKE && c.record().keepsakes().equals(List.of("bound")) && c.record().offer().isEmpty(), "lead takes the offered Bound");
+        check(Anvil.choose(Family.DIGGER, ten, k -> k.equals("veteran"), 1, n, n, 0) == null, "a keepsake not on offer does nothing");
+        check(Anvil.choose(Family.DIGGER, five, k -> k.equals("masterwork"), 1, n, n, 0) == null, "no Masterwork below level 10");
+        c = Anvil.choose(Family.DIGGER, ten, k -> k.equals("masterwork"), 1, n, n, 0);
+        check(c != null && c.kind() == Anvil.Kind.MASTERWORK && c.levels() == 20 && c.record().masterwork(), "a Dragon Scale makes a Masterwork at level 10");
+        ToolRecord mw = c.record();
+        check(Anvil.choose(Family.DIGGER, mw, k -> k.equals("momentum"), 1, n, n, 0) == null, "the second perk can't be the first");
+        c = Anvil.choose(Family.DIGGER, mw, k -> k.equals("prospector"), 1, n, n, 0);
+        check(c != null && c.kind() == Anvil.Kind.SECOND_PERK && c.record().has("prospector") && c.record().has("momentum"), "raw gold buys a second perk");
+        check(Anvil.choose(Family.DIGGER, five, k -> k.equals("respec"), 1, n, n, 0) == null, "respec needs spent ranks");
+        c = Anvil.choose(Family.DIGGER, five.withRank("speed", 2), k -> k.equals("respec"), 1, n, n, 0);
+        check(c != null && c.kind() == Anvil.Kind.RESPEC && c.record().spentRanks() == 0, "amethyst gives the points back");
+        ToolRecord two = ten.withKeepsakes(List.of("bound", "mentor"), List.of(), 2);
+        c = Anvil.choose(Family.DIGGER, two, k -> k.equals("reroll"), 1, "Bound", n, 0);
+        check(c != null && c.kind() == Anvil.Kind.REROLL && c.id().equals("bound") && c.keepName() && c.record().keepsakes().equals(List.of("mentor"))
+            && c.record().offer().size() == 3 && !c.record().offer().contains("bound") && !c.record().offer().contains("mentor"), "Echoing Breath with \"Bound\" typed forgets Bound");
+        c = Anvil.choose(Family.DIGGER, two, k -> k.equals("reroll"), 1, n, n, 0);
+        check(c != null && c.id().equals("mentor") && !c.keepName(), "nothing typed: the newer keepsake goes");
+        c = Anvil.choose(Family.DIGGER, ten, k -> k.equals("reroll"), 1, n, n, 0);
+        check(c != null && c.id().isEmpty() && !c.record().offer().equals(ten.offer()), "an open offer is rerolled");
+        check(Anvil.choose(Family.DIGGER, five, k -> k.equals("engrave"), 1, n, n, 0) == null, "glow ink with nothing typed does nothing");
+        c = Anvil.choose(Family.DIGGER, five, k -> k.equals("engrave"), 1, "for Ma", n, 0);
+        check(c != null && c.kind() == Anvil.Kind.ENGRAVE && c.keepName() && c.record().story().engravings().equals(List.of("for Ma")), "glow ink carves the typed line");
         System.out.println("TrustyCheck ok: level 10 at 13,750 XP, stars at 25k/40k/60k, offers repeat and exclude, epithets, record round trip " + saved.toString().length() + " chars");
     }
 

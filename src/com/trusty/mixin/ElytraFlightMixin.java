@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 // A Trusty elytra in flight (ElytraFlight). Glide: the 0.99 that gliding keeps of the horizontal speed each tick (x and z;
-// the only 0.99 in travel). Tailwind and Updraft: added to the motion before vanilla glides with it.
+// the only 0.99 in travel), and Slipstream on top in a dive. Updraft: added to the motion before vanilla glides with it.
 @Mixin(LivingEntity.class)
 public abstract class ElytraFlightMixin {
     @ModifyConstant(method = "travel", constant = @Constant(doubleValue = 0.9900000095367432))
@@ -19,7 +19,7 @@ public abstract class ElytraFlightMixin {
     }
 
     @Inject(method = "travel", at = @At("HEAD"))
-    private void trusty$windAndHeat(CallbackInfo ci) {
+    private void trusty$heat(CallbackInfo ci) {
         ElytraFlight.push((LivingEntity) (Object) this);
     }
 }

@@ -52,6 +52,34 @@ public final class Rules {
         return Math.clamp((xp - from) / (double) (to - from), 0.0, 1.0);
     }
 
+    /** Level that opens the family perk. */
+    public static final int PERK_LEVEL = 5;
+
+    /**
+     * The milestone waiting at the anvil, or "": "perk" (level 5 and none chosen), "keepsake" (the level 10 offer),
+     * "second_keepsake" (the offer of the last star). While one waits the tool learns nothing past it (milestoneXp).
+     */
+    public static String milestone(int level, boolean perkChosen, int keepsakes, boolean offerOpen) {
+        if (!perkChosen && level >= PERK_LEVEL) return "perk";
+        if (offerOpen) return keepsakes == 0 ? "keepsake" : "second_keepsake";
+        return "";
+    }
+
+    /** The XP a waiting milestone holds a tool at; no limit without one. */
+    public static long milestoneXp(String milestone, int base, long[] thresholds) {
+        return switch (milestone) {
+            case "perk" -> xpFor(PERK_LEVEL, base);
+            case "keepsake" -> xpFor(MAX_LEVEL, base);
+            case "second_keepsake" -> thresholds[thresholds.length - 1];
+            default -> Long.MAX_VALUE;
+        };
+    }
+
+    /** XP a tool may still take of `earned`: none past the cap (a tool already past it keeps its XP but earns none). */
+    public static int held(long xp, int earned, long cap) {
+        return (int) Math.max(0, Math.min(earned, cap - xp));
+    }
+
     public static int unspent(int level, int stars, int spentRanks) {
         return Math.max(0, level + stars - spentRanks);
     }

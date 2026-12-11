@@ -4,7 +4,7 @@ license = "MIT"
 
 [[mods]]
 modId = "trusty"
-version = "1.6.2"
+version = "1.9.2"
 displayName = "Trusty"
 description = '''Tools, weapons and armor that learn from the work they do. They earn XP, level up to 10 and earn stat points you spend at an anvil with a material; perks at level 5 and 10; Renown stars and deeds after that. They stop at 1 durability ("broken") instead of breaking, and armor keeps its levels when upgraded at a smithing table. Works on any pickaxe, axe, shovel, hoe, sword, spear and armor piece; reads Melded's broken state when Melded is installed; Headlamp lights up with LambDynamicLights.'''
 

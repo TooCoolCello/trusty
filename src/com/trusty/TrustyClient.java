@@ -12,7 +12,12 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AnvilScreen;
-import net.minecraft.client.renderer.RenderType;
+import com.mojang.datafixers.util.Either;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -23,9 +28,12 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
+import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.neoforged.neoforge.client.event.RegisterItemDecorationsEvent;
+import net.neoforged.neoforge.client.event.RenderTooltipEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /** The tool's or armor piece's tooltip: level and progress, ranks, what can be bought at the anvil right now and with what, and (Shift)
  *  its history. Short by default; the rest with Shift or at an anvil. */
@@ -45,8 +53,16 @@ final class TrustyClient {
         // Which items level is a tag (Family), and tags aren't loaded yet: so every item with durability (Melded's tools
         // too, durability 1 by default), not the rest, which keeps a decorator off every block and food in the EMI list.
         modBus.addListener(RegisterItemDecorationsEvent.class, e -> BuiltInRegistries.ITEM.forEach(item -> {
-            if (item.components().has(DataComponents.MAX_DAMAGE)) e.register(item, TrustyClient::star);
+            if (item.components().has(DataComponents.MAX_DAMAGE)) e.register(item, TrustyClient::marks);
         }));
+        // The level line becomes a drawn bar once the tooltip is gathered (after Melded rebuilds the text lines), the way
+        // AppleSkin adds its food bar; if anything keeps it from being swapped, the text line stays.
+        modBus.addListener(RegisterClientTooltipComponentFactoriesEvent.class, e -> {
+            e.register(LevelBar.class, bar -> bar);
+            e.register(StatPips.class, pips -> pips);
+        });
+        NeoForge.EVENT_BUS.addListener(RenderTooltipEvent.GatherComponents.class, TrustyClient::levelBar);
+        AnvilPanel.register();
         if (XAERO) XaeroLostTools.register();
         ArmorClient.register(modBus);
     }
@@ -58,79 +74,83 @@ final class TrustyClient {
         if (XAERO) XaeroLostTools.update(tools);
     }
 
-    /** The star's width in GUI pixels: 11 screen pixels at GUI scale 3. */
-    private static final double STAR_WIDTH = 11 / 3.0;
-    /** The star rasterized for the current GUI scale (x, y, ARGB triples in screen pixels), and its width. */
-    private static int[] starPixels = new int[0];
-    private static int starSize;
+    private static final ResourceLocation RENOWN_STAR = ResourceLocation.fromNamespaceAndPath(Trusty.MOD_ID, "slot/renown_star"),
+        MILESTONE = ResourceLocation.fromNamespaceAndPath(Trusty.MOD_ID, "slot/milestone");
+    /** About how big the marks are, in GUI pixels: a star's width, the "!"'s height (11 and 13 screen pixels at GUI scale 3). */
+    private static final double STAR_WIDTH = 11 / 3.0, MARK_HEIGHT = 13 / 3.0;
+    /** How far the "!" sticks out above the item, in GUI pixels. */
+    private static final int MARK_RISE = 2;
 
-    /** A tiny gold star in the slot's corner while something waits at the anvil: points, the perk, a keepsake offer, a
-     *  Masterwork's second perk.
-     *  Drawn in screen pixels, anti-aliased with a dark rim, so it stays small and sharp at any GUI scale. */
-    private static boolean star(GuiGraphics g, Font font, ItemStack stack, int x, int y) {
+    /**
+     * On the slot: the tool's Renown stars, one per star, in a row from the top-left corner (they stay for good), and a
+     * "!" in the top-right corner, sticking out above it, while a milestone waits that its owner hasn't hovered yet.
+     * The sprites (textures/gui/sprites/slot) are drawn in screen pixels, every sprite pixel a whole number of them,
+     * so they stay small and sharp at any GUI scale.
+     */
+    private static boolean marks(GuiGraphics g, Font font, ItemStack stack, int x, int y) {
         ToolRecord r = stack.get(Trusty.RECORD.get());
-        if (r == null || !(Tools.unspent(r) > 0 || r.perk().isEmpty() && Tools.level(r) >= 5 || !r.offer().isEmpty() || secondPerkReady(r))) return false;
-        double scale = Minecraft.getInstance().getWindow().getGuiScale();
-        int size = (int) Math.round(STAR_WIDTH * scale) | 1; // odd, so the top point sits on one pixel column
-        if (size != starSize) {
-            starPixels = rasterStar(size);
-            starSize = size;
-        }
-        // ponytail: a fill per pixel (about 90 at scale 3); a small texture if a full inventory ever shows in a profile.
+        if (r == null) return false;
+        int stars = Math.min(Tools.stars(r), Config.STARS.length);
+        boolean mark = Tools.unseen(r);
+        if (stars == 0 && !mark) return false;
+        Minecraft mc = Minecraft.getInstance();
+        double scale = mc.getWindow().getGuiScale();
         g.pose().pushPose();
-        g.pose().translate(x - 1 / scale, y - 1 / scale, 0); // the rim one screen pixel outside the item's corner
+        g.pose().translate(x, y, 200); // over the item and vanilla's count
         g.pose().scale((float) (1 / scale), (float) (1 / scale), 1);
-        for (int i = 0; i < starPixels.length; i += 3)
-            g.fill(RenderType.guiOverlay(), starPixels[i], starPixels[i + 1], starPixels[i] + 1, starPixels[i + 1] + 1, starPixels[i + 2]);
+        if (stars > 0) {
+            TextureAtlasSprite star = mc.getGuiSprites().getSprite(RENOWN_STAR);
+            int t = Math.max(1, (int) Math.round(STAR_WIDTH * scale / star.contents().width()));
+            int w = star.contents().width() * t, h = star.contents().height() * t;
+            for (int i = 0; i < stars; i++) g.blitSprite(RENOWN_STAR, -t + i * (w - t), -t, w, h);
+        }
+        if (mark) {
+            TextureAtlasSprite m = mc.getGuiSprites().getSprite(MILESTONE);
+            int t = Math.max(1, (int) Math.round(MARK_HEIGHT * scale / m.contents().height()));
+            int w = m.contents().width() * t, h = m.contents().height() * t;
+            g.blitSprite(MILESTONE, (int) Math.round(16 * scale) - w + t, (int) Math.round(-MARK_RISE * scale), w, h);
+        }
         g.pose().popPose();
         return true;
     }
 
-    /** A five-pointed star n pixels wide, point up, in an (n + 2)-pixel square: 16 samples a pixel for its edges, a
-     *  one-pixel dark brown rim around it, gold from light at the top to deep at the bottom. */
-    private static int[] rasterStar(int n) {
-        int m = n + 2;
-        double outer = n / 1.902, inner = outer * 0.382, cx = m / 2.0, cy = 1 + outer; // a star is 2 sin 72 = 1.902 radii wide
-        double[] px = new double[10], py = new double[10];
-        for (int k = 0; k < 10; k++) {
-            double angle = Math.toRadians(-90 + 36 * k), radius = k % 2 == 0 ? outer : inner;
-            px[k] = cx + radius * Math.cos(angle);
-            py[k] = cy + radius * Math.sin(angle);
-        }
-        float[][] cover = new float[m][m];
-        for (int y = 0; y < m; y++)
-            for (int x = 0; x < m; x++) {
-                int hits = 0;
-                for (int s = 0; s < 16; s++) if (inside(px, py, x + (s % 4 + 0.5) / 4, y + (s / 4 + 0.5) / 4)) hits++;
-                cover[y][x] = hits / 16F;
-            }
-        List<Integer> out = new ArrayList<>();
-        for (int y = 0; y < m; y++)
-            for (int x = 0; x < m; x++) {
-                float star = cover[y][x], near = 0;
-                for (int dy = -1; dy <= 1; dy++)
-                    for (int dx = -1; dx <= 1; dx++)
-                        if (y + dy >= 0 && y + dy < m && x + dx >= 0 && x + dx < m) near = Math.max(near, cover[y + dy][x + dx]);
-                float rim = Math.max(0, near - star) * (1 - star), alpha = star + rim;
-                if (alpha < 0.04F) continue;
-                float t = y / (float) m;
-                // the gold (FFE66B at the top to FFA810) over the rim's brown (3F2F00), by how much of the pixel each covers
-                int red = Math.round((0xFF * star + 0x3F * rim) / alpha);
-                int green = Math.round(((0xE6 + (0xA8 - 0xE6) * t) * star + 0x2F * rim) / alpha);
-                int blue = Math.round((0x6B + (0x10 - 0x6B) * t) * star / alpha);
-                out.add(x);
-                out.add(y);
-                out.add(Math.round(alpha * 255) << 24 | red << 16 | green << 8 | blue);
-            }
-        return out.stream().mapToInt(Integer::intValue).toArray();
+    /** The last stack this client told the server it hovered (Seen): once is enough until the server's copy comes back. */
+    private static ItemStack seenSent = ItemStack.EMPTY;
+
+    /** Hovering a tool with an unseen milestone in the player's own inventory marks it seen (the "!" goes). */
+    private static void markSeen(ItemStack stack, ToolRecord r) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!Tools.unseen(r) || stack == seenSent || mc.player == null || !(mc.screen instanceof AbstractContainerScreen<?> screen)) return;
+        Slot slot = screen.getSlotUnderMouse();
+        if (slot == null || slot.getItem() != stack || !(slot.container instanceof Inventory inv) || inv != mc.player.getInventory()) return;
+        seenSent = stack;
+        PacketDistributor.sendToServer(new Seen(slot.getContainerSlot()));
     }
 
-    /** Even-odd rule: is (x, y) inside the polygon? */
-    private static boolean inside(double[] px, double[] py, double x, double y) {
-        boolean in = false;
-        for (int i = 0, j = px.length - 1; i < px.length; j = i++)
-            if ((py[i] > y) != (py[j] > y) && x < (px[j] - px[i]) * (y - py[i]) / (py[j] - py[i]) + px[i]) in = !in;
-        return in;
+    /** The name with what it earned: tinted by its stars, its title from level 10, a Masterwork's ✦, the stars. */
+    static MutableComponent named(MutableComponent name, ToolRecord r) {
+        int stars = Tools.stars(r);
+        if (!r.story().epithet().isEmpty()) name.append(" ").append(Component.translatable("epithet.trusty." + r.story().epithet()));
+        if (r.masterwork()) name.append(" ✦");
+        if (stars > 0) name.withColor(STAR_COLOURS[Math.min(stars, 3) - 1]).append(" " + "★".repeat(stars));
+        return name;
+    }
+
+    /** Swaps the level line (tooltip.trusty.level) for the drawn bar and the stat line (tooltip.trusty.stats) for pips. */
+    private static void levelBar(RenderTooltipEvent.GatherComponents e) {
+        ToolRecord r = Tools.get(e.getItemStack());
+        if (r == null) return;
+        var elements = e.getTooltipElements();
+        for (int i = 0; i < elements.size(); i++) {
+            if (elements.get(i).left().orElse(null) instanceof Component c && c.getContents() instanceof TranslatableContents t
+                && t.getKey().equals("tooltip.trusty.level"))
+                elements.set(i, Either.right(new LevelBar(Tools.level(r), Rules.progress(r.xp(), Config.LEVEL_COST, Config.STARS), Tools.unspent(r), !Tools.milestone(r).isEmpty())));
+            else if (elements.get(i).left().orElse(null) instanceof Component c && c.getContents() instanceof TranslatableContents t
+                && t.getKey().equals("tooltip.trusty.stats")) {
+                List<Stat> stats = Stat.of(Family.of(e.getItemStack()));
+                elements.set(i, Either.right(new StatPips(stats, stats.stream().map(s -> Tools.rank(r, s)).toList(), Tools.maxRank(r))));
+            }
+        }
     }
 
     /** A Masterwork whose second perk can be bought now (its first is chosen). */
@@ -152,24 +172,27 @@ final class TrustyClient {
         // Stars tint it, the title earned at level 10 follows it (then a Masterwork's ✦), and the engravings go under it.
         ToolRecord.Story story = r.story();
         boolean named = !lines.isEmpty() && lines.get(0).getString().equals(stack.getHoverName().getString());
-        if (named && (stars > 0 || !story.epithet().isEmpty() || r.masterwork())) {
-            MutableComponent name = lines.get(0).copy(); // keeps vanilla's rarity colour and a custom name's italics
-            if (!story.epithet().isEmpty()) name.append(" ").append(Component.translatable("epithet.trusty." + story.epithet()));
-            if (r.masterwork()) name.append(" ✦");
-            if (stars > 0) name.withColor(STAR_COLOURS[Math.min(stars, 3) - 1]).append(" " + "★".repeat(stars));
-            lines.set(0, name);
-        }
+        if (named && (stars > 0 || !story.epithet().isEmpty() || r.masterwork()))
+            lines.set(0, named(lines.get(0).copy(), r)); // the copy keeps vanilla's rarity colour and a custom name's italics
+        markSeen(stack, r);
         for (int i = 0; i < story.engravings().size(); i++)
             lines.add(named ? 1 + i : lines.size(), Component.literal("\"" + story.engravings().get(i) + "\"").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
 
         double progress = Rules.progress(r.xp(), Config.LEVEL_COST, Config.STARS);
         int filled = (int) Math.round(progress * 10);
-        lines.add(Component.translatable("tooltip.trusty.level", level).withStyle(ChatFormatting.GOLD).append(" ")
+        // The level line sits right under the name and engravings; the rest stays at the end.
+        int top = named ? 1 + story.engravings().size() : lines.size();
+        lines.add(top, Component.translatable("tooltip.trusty.level", level).withStyle(ChatFormatting.GOLD).append(" ")
             .append(Component.literal("|".repeat(filled)).withStyle(ChatFormatting.GREEN))
             .append(Component.literal("|".repeat(10 - filled)).withStyle(ChatFormatting.DARK_GRAY))
             .append(Component.literal(" " + (int) Math.floor(progress * 100) + "%").withStyle(ChatFormatting.GRAY)));
+        // A milestone holds the XP until it is taken at the anvil: the level bar says so (LevelBar: blue, an anvil icon);
+        // the words are under Shift.
+        String milestone = Tools.milestone(r);
 
-        // What it has: real totals ("Speed +12%"), not rank numbers, and its perk and keepsakes.
+        // What it has: its stats as symbols and rank pips (levelBar swaps this line for StatPips; the totals, "Speed
+        // +12%", are the fallback text and show under Shift), and its perk and keepsakes.
+        int unspent = Tools.unspent(r);
         MutableComponent totals = Component.empty();
         for (Stat s : Stat.of(family)) {
             int n = Tools.rank(r, s);
@@ -177,7 +200,14 @@ final class TrustyClient {
             if (!totals.getSiblings().isEmpty()) totals.append("  ");
             totals.append(total(s, n, r));
         }
-        if (!totals.getSiblings().isEmpty()) lines.add(totals.withStyle(ChatFormatting.AQUA));
+        boolean ranked = !totals.getSiblings().isEmpty();
+        if (ranked || unspent > 0) {
+            // Under the level line, and under Honed's durability line when that is already there (when Honed's listener
+            // runs after ours it puts its line right under the level line, so the order comes out the same).
+            int at = top + 1;
+            if (at < lines.size() && lines.get(at).getContents() instanceof TranslatableContents t && t.getKey().equals("tooltip.honed.durability")) at++;
+            lines.add(at, Component.translatable("tooltip.trusty.stats", totals).withStyle(ChatFormatting.AQUA));
+        }
         MutableComponent owned = Component.empty();
         if (!r.perk().isEmpty()) owned.append(Component.translatable("tooltip.trusty.perk", perk(r.perk())));
         if (r.masterwork() && !story.masterwork().equals(ToolRecord.Story.MASTERWORK_OPEN))
@@ -188,20 +218,19 @@ final class TrustyClient {
         }
         if (!owned.getSiblings().isEmpty()) lines.add(owned.withStyle(ChatFormatting.LIGHT_PURPLE));
 
-        int unspent = Tools.unspent(r);
         boolean perkReady = r.perk().isEmpty() && level >= 5;
-        // Short unless asked: everything below shows with Shift held, or while an anvil (Easy Anvils' too) is open.
-        if (!Screen.hasShiftDown() && !(Minecraft.getInstance().screen instanceof AnvilScreen)) {
+        // Short unless asked: everything below shows with Shift held. (Not just for an open anvil: its panel has the
+        // stats, and the long tooltip covered it.)
+        if (!Screen.hasShiftDown()) {
             MutableComponent waiting = Component.empty();
-            if (unspent > 0) waiting.append(Component.translatable("tooltip.trusty.waiting.points", unspent));
-            if (perkReady) waiting.append(waiting.getSiblings().isEmpty() ? "" : " · ").append(Component.translatable("tooltip.trusty.waiting.perk"));
-            if (!r.offer().isEmpty()) waiting.append(waiting.getSiblings().isEmpty() ? "" : " · ").append(Component.translatable("tooltip.trusty.waiting.offer"));
             if (secondPerkReady(r)) waiting.append(waiting.getSiblings().isEmpty() ? "" : " · ").append(Component.translatable("tooltip.trusty.waiting.masterwork"));
             lines.add(waiting.getSiblings().isEmpty() ? Component.translatable("tooltip.trusty.shift").withStyle(ChatFormatting.DARK_GRAY)
                 : Component.translatable("tooltip.trusty.waiting", waiting).withStyle(ChatFormatting.YELLOW));
             return;
         }
 
+        if (ranked) lines.add(totals.copy().withStyle(ChatFormatting.AQUA));
+        if (!milestone.isEmpty()) lines.add(Component.translatable("tooltip.trusty.milestone." + milestone).withStyle(ChatFormatting.YELLOW));
         if (unspent > 0) {
             MutableComponent buys = Component.empty();
             for (Stat s : Stat.of(family)) {
@@ -250,7 +279,7 @@ final class TrustyClient {
     }
 
     /** "Speed +12%", "Reach +0.4", "Sturdy 15% (saved 214)". */
-    private static Component total(Stat s, int rank, ToolRecord r) {
+    static Component total(Stat s, int rank, ToolRecord r) {
         return switch (s) {
             case SPEED -> Component.translatable("stat.trusty.speed.total", percent(rank * Config.SPEED));
             case POWER -> Component.translatable("stat.trusty.power.total", percent(rank * Config.POWER));

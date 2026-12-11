@@ -11,12 +11,11 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.fml.ModList;
 
 /**
  * The elytra in the air, where vanilla flies it (LivingEntity.travel, on the side that moves the entity: the client for
- * its own player). Glide thins the air drag; Tailwind lets the wind behind you push (the pack's wind,
- * forevercraft_fixes' ClientWind, when that mod is there); Updraft lifts you over heat like a thermal. Thrust makes a
+ * its own player). Glide thins the air drag, and Slipstream (Perk.TAILWIND) thins it more in a dive; Updraft lifts
+ * you over heat like a thermal. Thrust makes a
  * rocket burn longer (server, where rockets are made). A broken elytra flies only with Unshaken (ElytraItemMixin), at
  * half Glide and Thrust and with no perks.
  */
@@ -25,10 +24,9 @@ public final class ElytraFlight {
      *  to this climb (blocks a tick, 5 a second). */
     private static final int UPDRAFT_REACH = 24;
     private static final double UPDRAFT_LIFT = 0.05, UPDRAFT_CLIMB = 0.25;
-    /** Tailwind: this share of the wind behind you is added each tick; against vanilla's 1% drag a tick that settles at
-     *  about the wind's own speed on top of yours. A headwind does nothing (vanilla gliding knows no wind). */
-    private static final double TAILWIND = 0.01;
-    private static final boolean WIND = ModList.get().isLoaded("forevercraft_fixes");
+    /** Slipstream (Perk.TAILWIND, the id saved items keep): this share less of the air drag while diving, falling
+     *  faster than DIVE a tick and looking down. On top of Glide. */
+    private static final double SLIPSTREAM = 0.15, DIVE = -0.1;
 
     private ElytraFlight() {
     }
@@ -44,31 +42,21 @@ public final class ElytraFlight {
         return Tools.rank(Tools.get(elytra), stat) * perRank * (Tools.broken(elytra) ? 0.5 : 1);
     }
 
-    /** For ElytraFlightMixin: vanilla keeps 0.99 of the gliding speed a tick; Glide cuts the 0.01 lost. */
+    /** For ElytraFlightMixin: vanilla keeps 0.99 of the gliding speed a tick; Glide cuts the 0.01 lost, and Slipstream
+     *  cuts what is left in a dive. */
     public static double drag(LivingEntity entity, double vanilla) {
         ItemStack elytra = elytra(entity);
-        return elytra.isEmpty() ? vanilla : 1 - (1 - vanilla) * (1 - share(elytra, Stat.GLIDE, Config.GLIDE));
+        if (elytra.isEmpty()) return vanilla;
+        double lost = (1 - vanilla) * (1 - share(elytra, Stat.GLIDE, Config.GLIDE));
+        if (entity.getDeltaMovement().y < DIVE && entity.getXRot() > 0 && Tools.wears(entity, Perk.TAILWIND)) lost *= 1 - SLIPSTREAM;
+        return 1 - lost;
     }
 
-    /** For ElytraFlightMixin, before vanilla glides the local player this tick: Tailwind and Updraft. */
+    /** For ElytraFlightMixin, before vanilla glides the local player this tick: Updraft. */
     public static void push(LivingEntity entity) {
-        if (!(entity instanceof Player p) || !p.isLocalPlayer() || !p.isFallFlying()) return;
-        boolean tail = WIND && Tools.wears(p, Perk.TAILWIND), up = Tools.wears(p, Perk.UPDRAFT);
-        if (!tail && !up) return;
+        if (!(entity instanceof Player p) || !p.isLocalPlayer() || !p.isFallFlying() || !Tools.wears(p, Perk.UPDRAFT)) return;
         Vec3 v = p.getDeltaMovement();
-        double x = v.x, y = v.y, z = v.z;
-        if (tail) {
-            double[] wind = ElytraWind.perTick();
-            double speed = Math.sqrt(x * x + z * z);
-            Vec3 heading = speed > 0.05 ? new Vec3(x / speed, 0, z / speed) : p.getLookAngle().multiply(1, 0, 1).normalize();
-            double behind = wind == null ? 0 : wind[0] * heading.x + wind[1] * heading.z;
-            if (behind > 0) {
-                x += heading.x * behind * TAILWIND;
-                z += heading.z * behind * TAILWIND;
-            }
-        }
-        if (up && y < UPDRAFT_CLIMB && heatBelow(p)) y = Math.min(UPDRAFT_CLIMB, y + UPDRAFT_LIFT);
-        p.setDeltaMovement(x, y, z);
+        if (v.y < UPDRAFT_CLIMB && heatBelow(p)) p.setDeltaMovement(v.x, Math.min(UPDRAFT_CLIMB, v.y + UPDRAFT_LIFT), v.z);
     }
 
     // The first block below that isn't air, within reach: a lit campfire, fire, magma or lava.
