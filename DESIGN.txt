@@ -366,8 +366,8 @@ Masterwork (1.7.0, user 2026-10-28: "Both")
   Stored in the record's story (Story.masterwork: "" none, "*" open, else the second perk's id), because ToolRecord's
   codec is at the 16-field limit. ToolRecord.has() counts it like the first perk.
   Dragon Scale (trusty:dragon_scale, epic): no recipe. Standalone Trusty never gives it; the pack does
-  (forevercraft_fixes DragonHoard: one to every player who did 10+ damage to each Ender Dragon, with 25 silver and an
-  ancient book). Texture: art/draw_dragon_scale.py.
+  (forevercraft_fixes DragonHoard: two to every player who did 10+ damage to each Ender Dragon, with 25 silver and an
+  ancient book). Texture: the user's own (1.10.2), art/dragon_scale.png.
 
 Not in Trusty (ideas left out on purpose)
   Bows, crossbows, shields and fishing rods. Natural-spawn mob farms
@@ -387,6 +387,8 @@ Anvil panel and milestones (1.8.0, user 2026-11-29; reference images in art/refe
   3.7 GUI px (star width) and 4.3 GUI px ("!" height). Hovering the piece in your own inventory (any container screen,
   creative too) sends Seen(inventory slot); the server marks that milestone seen in the record's story (Story.seen),
   so the "!" stays gone after a relog or a chest, and comes back for the next milestone.
+  The "!" hops (1.10.10, user 2026-12-13): 2 GUI px up and back on a sine arc over 0.45 s, every 7 s, from Util.getMillis;
+  8 ms later per GUI pixel of slot x + y, so a row ripples. Built, not tested in game.
   Tooltip: the "Level 7 ||||" line is swapped for a drawn bar (LevelBar, RenderTooltipEvent.GatherComponents, the way
   AppleSkin adds its food bar, so Melded's rebuilt lines and Obscure Tooltips keep it): "Level 7 58%", points to
   spend on the right, the shaded XP bar under it. If the swap can't find the line, the old text line stays. A
@@ -436,7 +438,7 @@ Milestones made big (1.9.0, user 2026-12-11; built, not yet tested in game)
     client only; the choice resets to cards when the left slot empties.
   - Tooltip stat line: each of the family's stats as a symbol and its rank pips (StatPips, three to a row), shown once
     a rank is bought or a point waits. Totals ("Speed +12%") are the fallback text and show under Shift.
-    Symbols: textures/gui/sprites/stat/<stat id>.png, 9 x 9, all 13 PLACEHOLDERS for the user to redraw.
+    Symbols: textures/gui/sprites/stat/<stat id>.png, 9 x 9. The user's 12 originals are in art/stat/user/ (never overwrite); the game uses tuned copies from art/stat/tune.py, except breath, spring, stride and toughness, which are the originals (1.10.7). Power: b_burst from art/stat/power_options/ (user pick, 1.10.8).
   - Tooltip icons milestone and token are now the user's art.
 
 Status 1.8.0 (2026-11-29): built, TrustyCheck (milestones, holds, seen, what each anvil material does) and

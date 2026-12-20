@@ -1,3 +1,4 @@
 classes/
 test-classes/
-
+# loose build output at the root (older jars stay tracked)
+/*.jar

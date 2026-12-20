@@ -265,7 +265,7 @@
   "emi.trusty.stat.thrust": "Thrust, +%s%% rocket burn time a rank",
   "emi.trusty.masterwork": "Masterwork: a level 10 tool, armor piece or elytra plus %s at an anvil, %s levels. It can then take a second perk of its family, and every stat goes up to rank %s (the sixth rank costs the End material).",
   "emi.trusty.masterwork.perk": "The second perk: add the material of one of the family's other two perks at an anvil, %s levels. A Masterwork shows a ✦ after its name.",
-  "emi.trusty.masterwork.source": "Dragon Scales come only from the Ender Dragon: every player who fought it gets one each time it dies.",
+  "emi.trusty.masterwork.source": "Dragon Scales come only from the Ender Dragon: every player who fought it gets two each time it dies.",
   "trusty.command.not_a_tool": "Hold a tool, weapon or armor piece that Trusty levels",
   "trusty.command.xp": "XP %s, level %s, stars %s",
   "trusty.command.reset": "Trusty record removed",

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -108,10 +109,20 @@ final class TrustyClient {
             TextureAtlasSprite m = mc.getGuiSprites().getSprite(MILESTONE);
             int t = Math.max(1, (int) Math.round(MARK_HEIGHT * scale / m.contents().height()));
             int w = m.contents().width() * t, h = m.contents().height() * t;
-            g.blitSprite(MILESTONE, (int) Math.round(16 * scale) - w + t, (int) Math.round(-MARK_RISE * scale), w, h);
+            g.blitSprite(MILESTONE, (int) Math.round(16 * scale) - w + t, (int) Math.round(-(MARK_RISE + hop(x, y)) * scale), w, h);
         }
         g.pose().popPose();
         return true;
+    }
+
+    /** The "!"'s hop: BOUNCE_HEIGHT GUI pixels up and back (a sine arc, so it eases at both ends) over BOUNCE_MS, every
+     *  BOUNCE_PERIOD_MS. Each slot starts 8 ms later per GUI pixel across and down, so a row of marks hops as a ripple. */
+    private static final int BOUNCE_MS = 450, BOUNCE_PERIOD_MS = 7000;
+    private static final double BOUNCE_HEIGHT = 2;
+
+    static double hop(int x, int y) {
+        long phase = Math.floorMod(Util.getMillis() - (x + y) * 8L, BOUNCE_PERIOD_MS);
+        return phase < BOUNCE_MS ? BOUNCE_HEIGHT * Math.sin(Math.PI * phase / BOUNCE_MS) : 0;
     }
 
     /** The last stack this client told the server it hovered (Seen): once is enough until the server's copy comes back. */
